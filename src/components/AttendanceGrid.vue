@@ -42,10 +42,14 @@
         </div>
 
         <!-- Quick Day Strip (Scrollable) -->
-        <div class="flex gap-1.5 overflow-x-auto pt-2.5 mt-2.5 border-t border-slate-100 pb-1">
+        <div
+          ref="dayStripContainerRef"
+          class="flex gap-1.5 overflow-x-auto pt-2.5 mt-2.5 border-t border-slate-100 pb-1"
+        >
           <button
             v-for="(day, idx) in daysInMonth"
             :key="day.dateStr"
+            :ref="(el) => { dayStripRefs[idx] = el; }"
             @click="selectedDayIndex = idx"
             :class="[
               'shrink-0 px-2 py-1 rounded-lg text-xs font-semibold transition',
@@ -208,6 +212,8 @@ const props = defineProps({
 
 const emit = defineEmits(['update-status']);
 const todayRowRef = ref(null);
+const dayStripContainerRef = ref(null);
+const dayStripRefs = ref([]);
 const selectedDayIndex = ref(0);
 const STATUS_CYCLE = ['PRESENT', 'UNPLANNED_LEAVE', 'PAID_OFF_BY_ME'];
 
@@ -281,13 +287,44 @@ const stepDay = (delta) => {
   }
 };
 
+const centerSelectedDay = async (behavior = 'smooth') => {
+  await nextTick();
+  requestAnimationFrame(() => {
+    const container = dayStripContainerRef.value;
+    const target = dayStripRefs.value[selectedDayIndex.value];
+    if (!container || !target) return;
+
+    const targetCenter = target.offsetLeft + target.offsetWidth / 2;
+    const scrollLeft = Math.max(0, targetCenter - container.clientWidth / 2);
+    container.scrollTo({
+      left: scrollLeft,
+      behavior,
+    });
+  });
+};
+
 watch(
   [() => props.year, () => props.month, daysInMonth],
-  () => {
+  async () => {
+    dayStripRefs.value = [];
     selectedDayIndex.value = todayIndex.value !== -1 ? todayIndex.value : 0;
+    await centerSelectedDay('auto');
   },
   { immediate: true }
 );
+
+watch(
+  () => props.staffList?.length,
+  async (len) => {
+    if (len > 0) {
+      await centerSelectedDay('auto');
+    }
+  }
+);
+
+watch(selectedDayIndex, () => {
+  centerSelectedDay('smooth');
+});
 
 const getCellStatus = (staffId, dateStr, shift) => {
   return props.attendanceMap[`${staffId}_${dateStr}_${shift}`] || 'PRESENT';
