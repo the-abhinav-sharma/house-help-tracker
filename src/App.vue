@@ -3,16 +3,16 @@
     <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 mb-4 sm:mb-6">
       <div>
         <h1 class="text-xl sm:text-2xl font-bold text-slate-900">House Help Tracker</h1>
-        <p class="text-xs sm:text-sm text-slate-500">Tap any cell to cycle: Present -> Leave -> Off by Me</p>
+        <p class="text-xs sm:text-sm text-slate-500">Default is Present. Tap any cell to log Leave or Off by Me</p>
       </div>
 
       <div class="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
         <button
-          @click="markTodayAllPresent"
+          @click="resetTodayToPresent"
           :disabled="savingBulk"
           class="w-full sm:w-auto px-3.5 py-2.5 sm:py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-xs transition active:scale-98 disabled:opacity-50"
         >
-          {{ savingBulk ? 'Saving...' : 'Mark Today All Present' }}
+          {{ savingBulk ? 'Saving...' : 'Reset Today Present' }}
         </button>
 
         <div class="flex items-center justify-between sm:justify-start bg-white border border-slate-200 rounded-lg shadow-xs">
@@ -37,16 +37,13 @@
 
     <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-600 mb-4">
       <span class="flex items-center gap-1.5">
-        <span class="w-3 h-3 rounded-sm bg-emerald-500 inline-block"></span> Present
+        <span class="w-3 h-3 rounded-sm bg-emerald-500 inline-block"></span> Present (Default)
       </span>
       <span class="flex items-center gap-1.5">
         <span class="w-3 h-3 rounded-sm bg-rose-500 inline-block"></span> Leave (By Helper)
       </span>
       <span class="flex items-center gap-1.5">
         <span class="w-3 h-3 rounded-sm bg-sky-500 inline-block"></span> Off Given By Me
-      </span>
-      <span class="flex items-center gap-1.5">
-        <span class="w-3 h-3 rounded-sm bg-slate-200 inline-block"></span> Unmarked
       </span>
       <span v-if="syncStatus" class="ml-auto text-slate-400 italic">{{ syncStatus }}</span>
     </div>
@@ -63,7 +60,12 @@
     </div>
 
     <template v-else>
-      <SummaryCards :staff-list="staffList" :attendance-map="attendanceMap" />
+      <SummaryCards
+        :staff-list="staffList"
+        :attendance-map="attendanceMap"
+        :year="currentYear"
+        :month="currentMonth"
+      />
       <AttendanceGrid
         :year="currentYear"
         :month="currentMonth"
@@ -133,7 +135,7 @@ const STATUS_LABELS = {
   PAID_OFF_BY_ME: 'Off (Me)',
 };
 
-const formatStatus = (status) => STATUS_LABELS[status] || 'Unmarked';
+const formatStatus = (status) => STATUS_LABELS[status || 'PRESENT'] || 'Present';
 
 const formattedMonthYear = computed(() => {
   return new Date(currentYear.value, currentMonth.value - 1, 1).toLocaleDateString('en-IN', {
@@ -204,7 +206,7 @@ const executeCellMutation = async ({ staffId, logDate, shift, status }) => {
   errorMessage.value = '';
 
   try {
-    if (status === null) {
+    if (!status || status === 'PRESENT') {
       await attendanceApi.clearAttendance(staffId, logDate, shift);
     } else {
       await attendanceApi.saveAttendance({ staffId, logDate, shift, status, notes: null });
@@ -222,11 +224,12 @@ const executeCellMutation = async ({ staffId, logDate, shift, status }) => {
 
 const applyStatusChange = ({ staffId, logDate, shift, status }) => {
   const key = `${staffId}_${logDate}_${shift}`;
+  const effectiveStatus = status || 'PRESENT';
 
-  if (status === null) {
+  if (effectiveStatus === 'PRESENT') {
     delete attendanceMap.value[key];
   } else {
-    attendanceMap.value[key] = status;
+    attendanceMap.value[key] = effectiveStatus;
   }
 
   highlightCell(key);
@@ -235,7 +238,7 @@ const applyStatusChange = ({ staffId, logDate, shift, status }) => {
 
   const nextPromise = previousPromise
     .catch(() => {})
-    .then(() => executeCellMutation({ staffId, logDate, shift, status }))
+    .then(() => executeCellMutation({ staffId, logDate, shift, status: effectiveStatus }))
     .finally(() => {
       if (pendingCellRequests.get(key) === nextPromise) {
         pendingCellRequests.delete(key);
@@ -248,7 +251,8 @@ const applyStatusChange = ({ staffId, logDate, shift, status }) => {
 
 const handleStatusUpdate = ({ staffId, logDate, shift, status }) => {
   const key = `${staffId}_${logDate}_${shift}`;
-  const previousStatus = attendanceMap.value[key] || null;
+  const previousStatus = attendanceMap.value[key] || 'PRESENT';
+  const nextStatus = status || 'PRESENT';
   const staff = staffList.value.find((p) => p.id === staffId);
   const shiftShort = shift === 'MORNING' ? 'AM' : 'PM';
   const shortDate = new Date(`${logDate}T00:00:00`).toLocaleDateString('en-IN', {
@@ -258,11 +262,11 @@ const handleStatusUpdate = ({ staffId, logDate, shift, status }) => {
 
   showUndoToast({
     title: `${staff?.name || 'Helper'} (${shiftShort}) • ${shortDate}`,
-    detail: `${formatStatus(previousStatus)} → ${formatStatus(status)}`,
+    detail: `${formatStatus(previousStatus)} → ${formatStatus(nextStatus)}`,
     undoActions: [{ staffId, logDate, shift, status: previousStatus }],
   });
 
-  return applyStatusChange({ staffId, logDate, shift, status });
+  return applyStatusChange({ staffId, logDate, shift, status: nextStatus });
 };
 
 const triggerUndo = async () => {
@@ -273,7 +277,7 @@ const triggerUndo = async () => {
   await Promise.all(actions.map((action) => applyStatusChange(action)));
 };
 
-const markTodayAllPresent = async () => {
+const resetTodayToPresent = async () => {
   const today = new Date();
   const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(
     today.getDate()
@@ -286,47 +290,55 @@ const markTodayAllPresent = async () => {
   staffList.value.forEach((person) => {
     if (person.hasMorningShift) {
       const key = `${person.id}_${todayStr}_MORNING`;
-      undoActions.push({
-        staffId: person.id,
-        logDate: todayStr,
-        shift: 'MORNING',
-        status: attendanceMap.value[key] || null,
-      });
-      tasks.push(
-        applyStatusChange({
+      const prev = attendanceMap.value[key] || 'PRESENT';
+      if (prev !== 'PRESENT') {
+        undoActions.push({
           staffId: person.id,
           logDate: todayStr,
           shift: 'MORNING',
-          status: 'PRESENT',
-        })
-      );
+          status: prev,
+        });
+        tasks.push(
+          applyStatusChange({
+            staffId: person.id,
+            logDate: todayStr,
+            shift: 'MORNING',
+            status: 'PRESENT',
+          })
+        );
+      }
     }
     if (person.hasEveningShift) {
       const key = `${person.id}_${todayStr}_EVENING`;
-      undoActions.push({
-        staffId: person.id,
-        logDate: todayStr,
-        shift: 'EVENING',
-        status: attendanceMap.value[key] || null,
-      });
-      tasks.push(
-        applyStatusChange({
+      const prev = attendanceMap.value[key] || 'PRESENT';
+      if (prev !== 'PRESENT') {
+        undoActions.push({
           staffId: person.id,
           logDate: todayStr,
           shift: 'EVENING',
-          status: 'PRESENT',
-        })
-      );
+          status: prev,
+        });
+        tasks.push(
+          applyStatusChange({
+            staffId: person.id,
+            logDate: todayStr,
+            shift: 'EVENING',
+            status: 'PRESENT',
+          })
+        );
+      }
     }
   });
 
-  showUndoToast({
-    title: 'Marked Today All Present',
-    detail: `${undoActions.length} shifts updated`,
-    undoActions,
-  });
+  if (undoActions.length > 0) {
+    showUndoToast({
+      title: 'Reset Today to Present',
+      detail: `${undoActions.length} shifts restored to Present`,
+      undoActions,
+    });
+    await Promise.all(tasks);
+  }
 
-  await Promise.all(tasks);
   savingBulk.value = false;
 };
 

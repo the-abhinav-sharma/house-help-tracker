@@ -11,7 +11,7 @@
           <p class="text-xs text-slate-500">{{ shiftLabel(person) }}</p>
         </div>
         <span class="shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">
-          {{ statsByStaffId[person.id]?.totalLogged ?? 0 }} shifts
+          {{ statsByStaffId[person.id]?.totalShifts ?? 0 }} shifts
         </span>
       </div>
 
@@ -45,6 +45,8 @@ import { computed } from 'vue';
 const props = defineProps({
   staffList: { type: Array, required: true },
   attendanceMap: { type: Object, required: true },
+  year: { type: Number, required: true },
+  month: { type: Number, required: true },
 });
 
 const shiftLabel = (person) => {
@@ -53,22 +55,56 @@ const shiftLabel = (person) => {
   return 'Evening Only';
 };
 
+const countedDaysInMonth = computed(() => {
+  const totalDays = new Date(props.year, props.month, 0).getDate();
+  const today = new Date();
+  const curYear = today.getFullYear();
+  const curMonth = today.getMonth() + 1;
+
+  if (props.year > curYear || (props.year === curYear && props.month > curMonth)) {
+    return [];
+  }
+
+  const maxDay =
+    props.year === curYear && props.month === curMonth ? today.getDate() : totalDays;
+
+  const days = [];
+  for (let d = 1; d <= maxDay; d++) {
+    days.push(
+      `${props.year}-${String(props.month).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+    );
+  }
+  return days;
+});
+
 const statsByStaffId = computed(() => {
   const totals = {};
+  const days = countedDaysInMonth.value;
+
   props.staffList.forEach((person) => {
-    totals[person.id] = { present: 0, leave: 0, offByMe: 0, totalLogged: 0 };
-  });
+    let present = 0;
+    let leave = 0;
+    let offByMe = 0;
 
-  Object.entries(props.attendanceMap).forEach(([key, status]) => {
-    const staffIdStr = key.split('_')[0];
-    if (!totals[staffIdStr]) return;
+    const shifts = [];
+    if (person.hasMorningShift) shifts.push('MORNING');
+    if (person.hasEveningShift) shifts.push('EVENING');
 
-    if (status === 'PRESENT') totals[staffIdStr].present++;
-    else if (status === 'UNPLANNED_LEAVE') totals[staffIdStr].leave++;
-    else if (status === 'PAID_OFF_BY_ME') totals[staffIdStr].offByMe++;
+    days.forEach((dateStr) => {
+      shifts.forEach((shift) => {
+        const status = props.attendanceMap[`${person.id}_${dateStr}_${shift}`] || 'PRESENT';
+        if (status === 'UNPLANNED_LEAVE') leave++;
+        else if (status === 'PAID_OFF_BY_ME') offByMe++;
+        else present++;
+      });
+    });
 
-    totals[staffIdStr].totalLogged =
-      totals[staffIdStr].present + totals[staffIdStr].leave + totals[staffIdStr].offByMe;
+    totals[person.id] = {
+      present,
+      leave,
+      offByMe,
+      totalShifts: present + leave + offByMe,
+    };
   });
 
   return totals;

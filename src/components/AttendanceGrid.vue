@@ -209,7 +209,7 @@ const props = defineProps({
 const emit = defineEmits(['update-status']);
 const todayRowRef = ref(null);
 const selectedDayIndex = ref(0);
-const STATUS_CYCLE = [null, 'PRESENT', 'UNPLANNED_LEAVE', 'PAID_OFF_BY_ME'];
+const STATUS_CYCLE = ['PRESENT', 'UNPLANNED_LEAVE', 'PAID_OFF_BY_ME'];
 
 const isRecent = (staffId, dateStr, shift) => {
   return props.recentKey === `${staffId}_${dateStr}_${shift}`;
@@ -290,7 +290,7 @@ watch(
 );
 
 const getCellStatus = (staffId, dateStr, shift) => {
-  return props.attendanceMap[`${staffId}_${dateStr}_${shift}`] || null;
+  return props.attendanceMap[`${staffId}_${dateStr}_${shift}`] || 'PRESENT';
 };
 
 const cycleStatus = (staffId, dateStr, shift) => {
@@ -305,7 +305,7 @@ const cycleStatus = (staffId, dateStr, shift) => {
 };
 
 const badgeLabel = (status) => {
-  switch (status) {
+  switch (status || 'PRESENT') {
     case 'PRESENT':
       return 'Present';
     case 'UNPLANNED_LEAVE':
@@ -313,12 +313,12 @@ const badgeLabel = (status) => {
     case 'PAID_OFF_BY_ME':
       return 'Off (Me)';
     default:
-      return 'Unmarked';
+      return 'Present';
   }
 };
 
 const badgeClass = (status) => {
-  switch (status) {
+  switch (status || 'PRESENT') {
     case 'PRESENT':
       return 'bg-emerald-500 text-white hover:bg-emerald-600';
     case 'UNPLANNED_LEAVE':
@@ -326,7 +326,7 @@ const badgeClass = (status) => {
     case 'PAID_OFF_BY_ME':
       return 'bg-sky-500 text-white hover:bg-sky-600';
     default:
-      return 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200';
+      return 'bg-emerald-500 text-white hover:bg-emerald-600';
   }
 };
 
